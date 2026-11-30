@@ -35,6 +35,8 @@ INTERVAL = 90                 # mode PC : secondes entre deux passages (min. 60)
 REMIND_EVERY = 20 * 60        # rappel tant que le stock dure
 FAIL_ALERT_AFTER = 6          # fiche illisible N passages de suite -> alerte
 HEARTBEAT_HOUR = 9            # heure (Paris) du message quotidien "je tourne"
+FETCH_TIMEOUT = 15            # secondes max d'attente par page
+PASS_BUDGET = 240             # secondes max par passage (cloud : le job est limité)
 
 # Prix maximum accepté (écarte les revendeurs tiers à prix gonflé).
 # Prix Sony au 30/11/2026 : Slim lecteur 549,99 / 1 To 649,99 ;
@@ -105,7 +107,7 @@ def fetch(url):
         "Accept": "text/html,application/xhtml+xml"})
     for attempt in range(2):
         try:
-            with urllib.request.urlopen(req, timeout=30) as r:
+            with urllib.request.urlopen(req, timeout=FETCH_TIMEOUT) as r:
                 try:
                     body = r.read()
                 except http.client.IncompleteRead as e:   # Sony coupe parfois la fin
@@ -113,7 +115,11 @@ def fetch(url):
                 return r.status, body.decode("utf-8", "replace")
         except urllib.error.HTTPError as e:
             return e.code, ""
-        except Exception:
+        except TimeoutError:
+            return -1, ""          # site muet : inutile de réessayer
+        except Exception as e:
+            if "timed out" in str(e):
+                return -1, ""
             if attempt == 0:
                 time.sleep(3)
     return 0, ""
@@ -199,6 +205,8 @@ def check(url):
     if status in (403, 429, 503) or (status in (200, 202) and len(page) < 20000
                                      and any(k in low for k in BLOCK_MARKERS)):
         return {"state": "bloque", "price": None, "via": f"HTTP {status}"}
+    if status == -1:
+        return {"state": "bloque", "price": None, "via": f"aucune réponse en {FETCH_TIMEOUT}s"}
     if status != 200:
         return {"state": "inconnu", "price": None, "via": f"HTTP {status}"}
     sony = from_sony_cta(page)
@@ -252,8 +260,16 @@ def name(shop, model, lab):
 def run_once(state, verbose=False, beat=True):
     targets = state.setdefault("targets", {})
     counts = {"stock": 0, "rupture": 0, "inconnu": 0, "bloque": 0}
-    for shop, model, lab, url in TARGETS:
+    report = []
+    start = time.time()
+    order = TARGETS if verbose else random.sample(TARGETS, len(TARGETS))
+    for shop, model, lab, url in order:
+        if time.time() - start > PASS_BUDGET:
+            print(f"    budget de {PASS_BUDGET}s dépassé : fiches restantes reportées au prochain passage")
+            break
+        t0 = time.time()
         res = check(url)
+        report.append(f"{shop} {MODELS[model]} {lab}: {res['state']} ({res['via']}, {time.time() - t0:.0f}s)")
         counts[res["state"]] += 1
         prev = targets.get(url, {"state": None, "alerted": 0, "fails": 0, "fail_alerted": False})
         n = name(shop, model, lab)
@@ -292,6 +308,10 @@ def run_once(state, verbose=False, beat=True):
 
     state["last_run"] = now_paris().isoformat(timespec="seconds")
     state["last_counts"] = counts
+    if os.environ.get("GITHUB_ACTIONS"):
+        # annotation publique : résumé lisible sur GitHub sans ouvrir le journal
+        summary = " | ".join(report).replace("\n", " ")
+        print(f"::notice title=Radar PS5 {counts}::{summary}")
     if beat:
         heartbeat(state, counts)
     return counts
@@ -343,8 +363,11 @@ def main():
         return
     if a.once:
         state = load_state()
+        t_start = time.time()
         for i in range(max(1, a.passes)):
             if i:
+                if time.time() - t_start > 150:   # premier passage trop lent : on s'arrête là
+                    break
                 time.sleep(a.gap)
             print(run_once(state, verbose=(i == 0)))
             save_state(state)

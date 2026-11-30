@@ -28,7 +28,7 @@ jobs:
       - name: Vérifier les fiches (2 passages espacés de 2 min)
         env:
           NTFY_TOPIC: ${{ secrets.NTFY_TOPIC }}
-        run: python3 ps5_watch.py --once --passes 2 --gap 120
+        run: python3 -u ps5_watch.py --once --passes 2 --gap 120
 
       - name: Sauver la mémoire
         if: always()
