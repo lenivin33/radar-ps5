@@ -4,6 +4,8 @@ on:
   schedule:
     - cron: "*/5 * * * *"   # toutes les 5 min (GitHub peut décaler de quelques minutes)
   workflow_dispatch:        # bouton "Run workflow" pour lancer à la main
+  push:
+    branches: [main]        # chaque modification du code est testée tout de suite
 
 concurrency:
   group: radar-ps5
