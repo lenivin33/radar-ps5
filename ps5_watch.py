@@ -66,6 +66,9 @@ TARGETS = [
     ("Boulanger", "dig", "Slim",         "https://www.boulanger.com/ref/1228868"),
     ("Boulanger", "pro", "Pro",          "https://www.boulanger.com/ref/1230556"),
 ]
+# Enseignes qui ne répondent pas aux serveurs GitHub (testé le 30/11) :
+# vérifiées seulement quand le script tourne sur ton PC.
+CLOUD_SKIP = {"Boulanger"}
 # Non surveillables (page anti-robot, testé le 30/11) : Amazon, Cdiscount,
 # Micromania, Fnac, Darty, Carrefour. Auchan : prix visible après choix du magasin.
 # Pour eux : bouton "M'alerter" / "Créer une alerte" sur leur site.
@@ -262,7 +265,9 @@ def run_once(state, verbose=False, beat=True):
     counts = {"stock": 0, "rupture": 0, "inconnu": 0, "bloque": 0}
     report = []
     start = time.time()
-    order = TARGETS if verbose else random.sample(TARGETS, len(TARGETS))
+    targets_now = [t for t in TARGETS
+                   if not (os.environ.get("GITHUB_ACTIONS") and t[0] in CLOUD_SKIP)]
+    order = targets_now if verbose else random.sample(targets_now, len(targets_now))
     for shop, model, lab, url in order:
         if time.time() - start > PASS_BUDGET:
             print(f"    budget de {PASS_BUDGET}s dépassé : fiches restantes reportées au prochain passage")
@@ -311,7 +316,8 @@ def run_once(state, verbose=False, beat=True):
     if os.environ.get("GITHUB_ACTIONS"):
         # annotation publique : résumé lisible sur GitHub sans ouvrir le journal
         summary = " | ".join(report).replace("\n", " ")
-        print(f"::notice title=Radar PS5 {counts}::{summary}")
+        title = " ".join(f"{k} {v}" for k, v in counts.items())
+        print(f"::notice title=Radar PS5 - {title}::{summary}")
     if beat:
         heartbeat(state, counts)
     return counts
@@ -322,7 +328,7 @@ def heartbeat(state, counts):
     today = p.date().isoformat()
     if p.hour >= HEARTBEAT_HOUR and state.get("heartbeat_day") != today:
         ok = counts["stock"] + counts["rupture"]
-        body = f"{ok}/{len(TARGETS)} fiches lues, {counts['stock']} en stock."
+        body = f"{ok}/{sum(counts.values())} fiches lues, {counts['stock']} en stock."
         if counts["bloque"] or counts["inconnu"]:
             body += f" Illisibles : {counts['bloque'] + counts['inconnu']}."
         notify("Radar PS5 actif", body, urgent=False, tags="green_circle")

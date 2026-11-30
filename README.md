@@ -8,7 +8,9 @@ Le veilleur vérifie 19 fiches toutes les 5 minutes sur les serveurs de GitHub, 
 |---|---|
 | Sony (playstation.com) | 13 fiches : Slim lecteur, 1 To, Digital Slim, 825 Go, Pro, Pro 2 To, et les packs Astro Bot, Fortnite, CoD et FC 26 |
 | E.Leclerc | Slim lecteur, Digital Slim, Pro |
-| Boulanger | Slim lecteur, Digital Slim, Pro |
+| Boulanger | Slim lecteur, Digital Slim, Pro (**uniquement depuis ton PC** : Boulanger ne répond pas aux serveurs GitHub) |
+
+Dans le cloud, le radar surveille donc 16 fiches (Sony et Leclerc). Pour Boulanger, active son bouton « M'alerter » ou lance le script sur ton PC.
 
 Prix maximum pour déclencher une alerte : 700 € (PS5 avec lecteur), 650 € (Digital), 950 € (Pro). Au-dessus, ce sont des revendeurs tiers, ignorés. Tu peux changer ces plafonds dans `MAX_PRICE`.
 
