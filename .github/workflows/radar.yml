@@ -1,0 +1,36 @@
+name: Radar PS5
+
+on:
+  schedule:
+    - cron: "*/5 * * * *"   # toutes les 5 min (GitHub peut décaler de quelques minutes)
+  workflow_dispatch:        # bouton "Run workflow" pour lancer à la main
+
+concurrency:
+  group: radar-ps5
+  cancel-in-progress: false
+
+jobs:
+  watch:
+    runs-on: ubuntu-latest
+    timeout-minutes: 9
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Récupérer la mémoire du passage précédent
+        uses: actions/cache/restore@v4
+        with:
+          path: state.json
+          key: radar-state-${{ github.run_id }}
+          restore-keys: radar-state-
+
+      - name: Vérifier les fiches (2 passages espacés de 2 min)
+        env:
+          NTFY_TOPIC: ${{ secrets.NTFY_TOPIC }}
+        run: python3 ps5_watch.py --once --passes 2 --gap 120
+
+      - name: Sauver la mémoire
+        if: always()
+        uses: actions/cache/save@v4
+        with:
+          path: state.json
+          key: radar-state-${{ github.run_id }}
