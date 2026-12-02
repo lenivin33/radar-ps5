@@ -264,6 +264,7 @@ def run_once(state, verbose=False, beat=True):
     targets = state.setdefault("targets", {})
     counts = {"stock": 0, "rupture": 0, "inconnu": 0, "bloque": 0}
     report = []
+    good, too_expensive = [], []     # stock au bon prix / offres de revendeurs trop chères
     start = time.time()
     targets_now = [t for t in TARGETS
                    if not (os.environ.get("GITHUB_ACTIONS") and t[0] in CLOUD_SKIP)]
@@ -285,11 +286,14 @@ def run_once(state, verbose=False, beat=True):
         t = time.time()
         if res["state"] == "stock":
             if res["price"] is None or res["price"] <= MAX_PRICE[model]:
+                good.append((n, url, res["price"]))
                 if prev["state"] != "stock" or t - prev["alerted"] > REMIND_EVERY:
                     notify(f"PS5 EN STOCK : {shop}", f"{n} · {fmt_price(res['price'])}", url)
                     prev["alerted"] = t
-            elif prev["state"] != "stock":
-                print(f"    au-dessus de {MAX_PRICE[model]:.0f} € : ignoré")
+            else:
+                too_expensive.append(res["price"])
+                if prev["state"] != "stock":
+                    print(f"    au-dessus de {MAX_PRICE[model]:.0f} € : ignoré")
 
         # santé de la fiche
         if res["state"] in ("bloque", "inconnu"):
@@ -319,19 +323,38 @@ def run_once(state, verbose=False, beat=True):
         title = " ".join(f"{k} {v}" for k, v in counts.items())
         print(f"::notice title=Radar PS5 - {title}::{summary}")
     if beat:
-        heartbeat(state, counts)
+        heartbeat(state, counts, good, too_expensive)
     return counts
 
 
-def heartbeat(state, counts):
+def runs_page():
+    """Page GitHub des passages du radar (lien du message quotidien)."""
+    repo = os.environ.get("GITHUB_REPOSITORY")
+    if repo:
+        return f"{os.environ.get('GITHUB_SERVER_URL', 'https://github.com')}/{repo}/actions"
+    return None
+
+
+def heartbeat(state, counts, good, too_expensive):
     p = now_paris()
     today = p.date().isoformat()
     if p.hour >= HEARTBEAT_HOUR and state.get("heartbeat_day") != today:
         ok = counts["stock"] + counts["rupture"]
-        body = f"{ok}/{sum(counts.values())} fiches lues, {counts['stock']} en stock."
+        lines = [f"{ok}/{sum(counts.values())} fiches lues."]
+        if good:
+            n, url, price = good[0]
+            lines.append(f"EN STOCK au bon prix : {n} · {fmt_price(price)}"
+                         + (f" (+{len(good) - 1} autre(s))" if len(good) > 1 else ""))
+            link = url
+        else:
+            lines.append("Aucune PS5 au prix officiel pour l'instant.")
+            link = runs_page()
+        if too_expensive:
+            lines.append(f"{len(too_expensive)} offre(s) de revendeurs ignorée(s), "
+                         f"dès {fmt_price(min(too_expensive))}.")
         if counts["bloque"] or counts["inconnu"]:
-            body += f" Illisibles : {counts['bloque'] + counts['inconnu']}."
-        notify("Radar PS5 actif", body, urgent=False, tags="green_circle")
+            lines.append(f"Fiches illisibles : {counts['bloque'] + counts['inconnu']}.")
+        notify("Radar PS5 actif", "\n".join(lines), link, urgent=False, tags="green_circle")
         state["heartbeat_day"] = today
 
 
